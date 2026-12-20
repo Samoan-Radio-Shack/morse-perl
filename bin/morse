@@ -1,0 +1,139 @@
+#!/usr/bin/env perl
+# morse: converts text to Morse code and back, and can play it as tones.
+# A command-line port of https://github.com/Samoan-Radio-Shack/morse.
+
+use strict;
+use warnings;
+use utf8;
+
+use FindBin;
+use lib "$FindBin::RealBin/../lib";
+
+use Encode ();
+use Morse::Converter;
+use Morse::Player;
+
+use constant WIDTH => 56;
+
+my $HELP = <<'HELP';
+╔══════════════════════════════════════════════════╗
+║           Morse Code Converter v1.0.0            ║
+╚══════════════════════════════════════════════════╝
+
+USAGE:
+  morse <command> [options] <input>
+
+COMMANDS:
+  encode    Convert plain text to Morse code
+  decode    Convert Morse code to plain text
+
+OPTIONS:
+  --play    Play audio tones while printing output
+  --help    Show this help message
+
+MORSE FORMAT:
+  . = dot      - = dash
+  (space)  = letter separator
+  /        = word separator
+
+EXAMPLES:
+  morse encode "Hello World"
+  morse encode --play "SOS"
+  morse decode "... --- ..."
+  morse decode --play ".... . .-.. .-.. --- / .-- --- .-. .-.. -.."
+
+SUPPORTED CHARACTERS:
+  A-Z, 0-9, and punctuation: . , ? ! - / @ ( )
+HELP
+
+exit main(@ARGV);
+
+sub main {
+    my @args = @_;
+    setup_console();
+    @args = map { Encode::decode('UTF-8', $_) } @args if $^O ne 'MSWin32';
+
+    if (!@args) {
+        error('No command specified.');
+        print "Run with --help for usage information.\n";
+        return 1;
+    }
+    if ($args[0] eq '--help' || $args[0] eq '-h') {
+        print $HELP;
+        return 0;
+    }
+
+    my $command = lc $args[0];
+    if ($command eq 'gui') {
+        error("morse-perl has no GUI. Use 'encode' or 'decode'.");
+        return 1;
+    }
+    if ($command ne 'encode' && $command ne 'decode') {
+        error("Unknown command: '$args[0]'. Expected 'encode' or 'decode'.");
+        return 1;
+    }
+
+    my $play = 0;
+    my @input;
+    for my $arg (@args[1 .. $#args]) {
+        if ($arg eq '--play') {
+            $play = 1;
+        } elsif ($arg eq '--help') {
+            print $HELP;
+            return 0;
+        } else {
+            push @input, $arg;
+        }
+    }
+    my $input = Morse::Converter::trim(join ' ', @input);
+    if ($input eq '') {
+        error('No input provided.');
+        return 1;
+    }
+
+    my ($in_label, $out_label, $output, $morse);
+    my $ok = eval {
+        if ($command eq 'encode') {
+            ($in_label, $out_label) = ('Text', 'Morse');
+            $output = $morse = Morse::Converter::encode($input);
+        } else {
+            ($in_label, $out_label) = ('Morse', 'Text');
+            $output = Morse::Converter::decode($input);
+            $morse  = $input;
+        }
+        1;
+    };
+    if (!$ok) {
+        chomp(my $message = $@);
+        error($message);
+        return 1;
+    }
+
+    rule("┌─ Input ($in_label) ");
+    print "│  $input\n";
+    rule("├─ Output ($out_label) ");
+    print "│  $output\n";
+    print '└', '─' x WIDTH, "\n";
+
+    if ($play) {
+        print "\n♪ Playing Morse tones...\n";
+        Morse::Player::play($morse);
+        print "♪ Done.\n";
+    }
+    return 0;
+}
+
+# A heading line, filled with rules to the Java version's width.
+sub rule { print $_[0], '─' x (WIDTH - length $_[0]), "\n" }
+
+sub error { print STDERR "ERROR: $_[0]\n" }
+
+# UTF-8 out, and on Windows a console that shows it.
+sub setup_console {
+    if ($^O eq 'MSWin32') {
+        eval { require Win32; Win32::SetConsoleOutputCP(65001) };
+    }
+    binmode STDOUT, ':encoding(UTF-8)';
+    binmode STDERR, ':encoding(UTF-8)';
+    $| = 1;
+}
